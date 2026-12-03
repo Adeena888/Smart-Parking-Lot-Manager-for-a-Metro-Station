@@ -1,0 +1,410 @@
+#include <iostream>
+#include <fstream>
+#include <string>
+#include <cstring>
+#include <list>
+using namespace std;
+
+const int FLOORS = 2;
+const int ROWS   = 3;
+
+inline int roundedHours(int minutes) {
+    int h = (minutes + 59) / 60;
+    if (h < 1) h = 1;
+    return h;
+}
+
+int readTime() {
+    int h, m;
+    cout << "  hour (0-23): ";   cin >> h;
+    cout << "  minute (0-59): "; cin >> m;
+    return h * 60 + m;
+}
+
+
+class Vehicle {
+protected:
+    string plate;
+    int    discount;
+public:
+
+    Vehicle(string p = "", bool pass = false, int d = 20) {
+        plate = p;
+        if (pass) discount = d;
+        else      discount = 0;
+    }
+    virtual ~Vehicle() { }
+    virtual double fee(int hours) = 0;
+    virtual char   slotType() = 0;
+    virtual string typeName() = 0;
+    string getPlate() { return plate; }
+    double applyDiscount(double amount) { return amount - amount * discount / 100; }
+};
+
+class TwoWheeler : public Vehicle {
+public:
+    TwoWheeler(string p, bool pass) : Vehicle(p, pass) { }
+    double fee(int hours) { return applyDiscount(hours * 10); }
+    char   slotType()     { return 'T'; }
+    string typeName()     { return "Two-Wheeler"; }
+};
+
+class Car : virtual public Vehicle {
+public:
+    Car(string p, bool pass) : Vehicle(p, pass) { }
+    double fee(int hours) { return applyDiscount(hours * 30); }
+    char   slotType()     { return 'C'; }
+    string typeName()     { return "Car"; }
+};
+
+class Chargeable : virtual public Vehicle {
+protected:
+    int units;
+public:
+    Chargeable(string p, bool pass, int u) : Vehicle(p, pass) { units = u; }
+    double chargingCost() { return units * 8; }
+};
+
+class EVCar : public Car, public Chargeable {
+public:
+    EVCar(string p, bool pass, int u) : Vehicle(p, pass), Car(p, pass), Chargeable(p, pass, u) { }
+    double fee(int hours) { return applyDiscount(hours * 40 + chargingCost()); }
+    char   slotType()     { return 'E'; }
+    string typeName()     { return "EV Car"; }
+};
+
+
+class Slot;
+
+class Ticket {
+private:
+    int    no;
+    char   plate[15];
+    char   type[15];
+    int    day;
+    int    entryMin, exitMin;
+    double amount;
+public:
+    Ticket() { no = 0; plate[0] = '\0'; type[0] = '\0'; day = 0; entryMin = 0; exitMin = -1; amount = 0; }
+
+    Ticket(int n, string p, string t, int d, int entry) {
+        no = n;
+        strcpy(plate, p.c_str());
+        strcpy(type, t.c_str());
+        day = d; entryMin = entry; exitMin = -1; amount = 0;
+    }
+
+    Ticket(const Ticket& o) {
+        no = o.no;
+        strcpy(plate, o.plate);
+        strcpy(type, o.type);
+        day = o.day; entryMin = o.entryMin; exitMin = o.exitMin; amount = o.amount;
+    }
+
+    Ticket& setExit(int out)      { exitMin = out; return *this; }
+    Ticket& setAmount(double a)   { amount = a; return *this; }
+
+    int         getNo()       { return no; }
+    const char* getPlate()    { return plate; }
+    int         getDay()      { return day; }
+    int         getEntryMin() { return entryMin; }
+    double      getAmount()   { return amount; }
+
+    Ticket operator+(Ticket o) {
+        Ticket r;
+        r.amount = amount + o.amount;
+        return r;
+    }
+
+    friend ostream& operator<<(ostream& os, const Ticket& t);
+    friend istream& operator>>(istream& in, Ticket& t);
+    friend void printTicket(const Ticket& t, const Slot& s);
+};
+
+ostream& operator<<(ostream& os, const Ticket& t) {
+    os << "Ticket " << t.no << " | " << t.plate << " | " << t.type << " | Day " << t.day
+       << " | in " << t.entryMin / 60 << "h " << t.entryMin % 60 << "m";
+    if (t.exitMin >= 0)
+        os << " | out " << t.exitMin / 60 << "h " << t.exitMin % 60 << "m | Rs " << t.amount;
+    return os;
+}
+
+istream& operator>>(istream& in, Ticket& t) {
+    string s;
+    cout << "  number plate: ";
+    in >> s;
+    strcpy(t.plate, s.c_str());
+    cout << "  entry time:\n";
+    t.entryMin = readTime();
+    return in;
+}
+
+
+class Slot {
+private:
+    int      floor, row;
+    char     type;
+    Vehicle* vehicle;
+    Ticket   ticket;
+public:
+    Slot() { floor = -1; row = -1; type = '-'; vehicle = NULL; }
+    void setup(int f, int r, char t) { floor = f; row = r; type = t; }
+
+    bool     isFree()     { return vehicle == NULL; }
+    int      getFloor()   { return floor; }
+    int      getRow()     { return row; }
+    char     getType()    { return type; }
+    Vehicle* getVehicle() { return vehicle; }
+    Ticket&  getTicket()  { return ticket; }
+
+    void park(Vehicle* v, Ticket t) { vehicle = v; ticket = t; }
+    Vehicle* release() { Vehicle* v = vehicle; vehicle = NULL; return v; }
+
+    friend void printTicket(const Ticket& t, const Slot& s);
+};
+
+void printTicket(const Ticket& t, const Slot& s) {
+    cout << "\n===== PARKING TICKET =====\n";
+    cout << "Ticket No : " << t.no << "\n";
+    cout << "Plate     : " << t.plate << "\n";
+    cout << "Vehicle   : " << t.type << "\n";
+    cout << "Slot      : floor " << s.floor << ", row " << s.row << "\n";
+    cout << "Entry     : " << t.entryMin / 60 << "h " << t.entryMin % 60 << "m\n";
+    if (t.exitMin >= 0) {
+        cout << "Exit      : " << t.exitMin / 60 << "h " << t.exitMin % 60 << "m\n";
+        cout << "Hours     : " << roundedHours(t.exitMin - t.entryMin) << "\n";
+        cout << "AMOUNT    : Rs " << t.amount << "\n";
+    }
+    cout << "==========================\n";
+}
+
+
+class WaitingQueue {
+private:
+    list<Vehicle*> q;
+public:
+    void add(Vehicle* v) { q.push_back(v); }
+
+    Vehicle* takeFirstOfType(char type) {
+        list<Vehicle*>::iterator it;
+        for (it = q.begin(); it != q.end(); ++it) {
+            if ((*it)->slotType() == type) {
+                Vehicle* v = *it;
+                q.erase(it);
+                return v;
+            }
+        }
+        return NULL;
+    }
+
+    void show() {
+        if (q.empty()) cout << "Nobody is waiting.\n";
+        list<Vehicle*>::iterator it;
+        for (it = q.begin(); it != q.end(); ++it)
+            cout << (*it)->getPlate() << " (" << (*it)->typeName() << ")\n";
+    }
+};
+
+
+void saveTicket(Ticket& t) {
+    ofstream f("tickets.dat", ios::binary | ios::app);
+    f.write((char*)&t, sizeof(t));
+}
+void writeLog(string action, Ticket& t) {
+    ofstream f("daily_log.txt", ios::app);
+    f << action << " | " << t << endl;
+}
+
+
+class ParkingLot {
+private:
+    Slot*        floors[FLOORS];
+    Slot         noSlot;
+    WaitingQueue waiting;
+    int          today;
+    int          nextTicket;
+public:
+    static int occupied;
+
+    ParkingLot(char layout[][ROWS], int day) {
+        today = day;
+        nextTicket = 1;
+        for (int f = 0; f < FLOORS; f++) {
+            floors[f] = new Slot[ROWS];
+            for (int r = 0; r < ROWS; r++)
+                floors[f][r].setup(f, r, layout[f][r]);
+        }
+    }
+
+    ~ParkingLot() {
+        for (int f = 0; f < FLOORS; f++) {
+            for (int r = 0; r < ROWS; r++)
+                if (!floors[f][r].isFree()) delete floors[f][r].release();
+            delete[] floors[f];
+        }
+    }
+
+    Slot& findSlot(char type) {
+        for (int f = 0; f < FLOORS; f++)
+            for (int r = 0; r < ROWS; r++)
+                if (floors[f][r].isFree() && floors[f][r].getType() == type)
+                    return floors[f][r];
+        return noSlot;
+    }
+
+    Slot& findByTicket(int no) {
+        for (int f = 0; f < FLOORS; f++)
+            for (int r = 0; r < ROWS; r++)
+                if (!floors[f][r].isFree() && floors[f][r].getTicket().getNo() == no)
+                    return floors[f][r];
+        return noSlot;
+    }
+
+    void parkVehicle(Vehicle* v, int entryMin) {
+        Slot& s = findSlot(v->slotType());
+        if (s.getFloor() == -1) {
+            waiting.add(v);
+            cout << "Lot full. " << v->getPlate() << " added to the waiting queue.\n";
+            return;
+        }
+        Ticket t(nextTicket++, v->getPlate(), v->typeName(), today, entryMin);
+        s.park(v, t);
+        occupied++;
+        printTicket(s.getTicket(), s);
+        writeLog("ENTRY", s.getTicket());
+    }
+
+    void exitVehicle(int ticketNo, int exitMin) {
+        Slot& s = findByTicket(ticketNo);
+        if (s.getFloor() == -1) { cout << "No vehicle with that ticket.\n"; return; }
+
+        Ticket& t = s.getTicket();
+        int hours = roundedHours(exitMin - t.getEntryMin());
+        double amount = s.getVehicle()->fee(hours);
+
+        t.setExit(exitMin).setAmount(amount);
+        printTicket(t, s);
+
+        Ticket done(t);
+        saveTicket(done);
+        writeLog("EXIT", done);
+
+        char type = s.getType();
+        delete s.release();
+        occupied--;
+
+        Vehicle* next = waiting.takeFirstOfType(type);
+        if (next != NULL) {
+            cout << next->getPlate() << " was waiting and gets the slot now.\n";
+            parkVehicle(next, exitMin);
+        }
+    }
+
+    void reprint(int ticketNo) {
+        Slot& s = findByTicket(ticketNo);
+        if (s.getFloor() == -1) { cout << "No vehicle with that ticket.\n"; return; }
+        Ticket copy(s.getTicket());
+        printTicket(copy, s);
+    }
+
+    void showStatus() {
+        cout << "Occupied slots now: " << occupied << "\n";
+        for (int f = 0; f < FLOORS; f++)
+            for (int r = 0; r < ROWS; r++) {
+                Slot& s = floors[f][r];
+                cout << "floor " << f << " row " << r << " [" << s.getType() << "] ";
+                if (s.isFree()) cout << "free\n";
+                else cout << s.getVehicle()->getPlate() << "\n";
+            }
+    }
+
+    void showQueue() { waiting.show(); }
+
+
+    void reports() {
+        int day;
+        cout << "Report for which day? ";
+        cin >> day;
+
+        ifstream f("tickets.dat", ios::binary);
+        int hourCount[24];
+        for (int i = 0; i < 24; i++) hourCount[i] = 0;
+        Ticket total, t;
+        int count = 0;
+
+        while (f.read((char*)&t, sizeof(t))) {
+            if (t.getDay() == day) {
+                hourCount[t.getEntryMin() / 60]++;
+                total = total + t;
+                count++;
+            }
+        }
+
+        int peak = 0;
+        for (int i = 1; i < 24; i++)
+            if (hourCount[i] > hourCount[peak]) peak = i;
+
+        cout << "Vehicles: " << count << "   Revenue: Rs " << total.getAmount() << "\n";
+        if (count > 0) cout << "Peak hour: " << peak << ":00 (" << hourCount[peak] << " vehicles)\n";
+    }
+};
+
+int ParkingLot::occupied = 0;
+
+
+int main() {
+    char layout[FLOORS][ROWS] = {
+        { 'T', 'C', 'E' },
+        { 'T', 'C', 'E' }
+    };
+
+    int day;
+    cout << "Today's day number (1-31): ";
+    cin >> day;
+    ParkingLot lot(layout, day);
+
+    int choice = -1;
+    while (choice != 0) {
+        cout << "\n1 Enter  \n2 Exit  \n3 Status  \n4 Queue  \n5 Reprint  \n6 Reports  \n0 Quit\nChoice: ";
+        cin >> choice;
+
+        if (choice == 1) {
+            Ticket form;
+            cin >> form;
+            int type, pass;
+            cout << "Type \n1=Two-wheeler \n2=Car \n3=EV \nEnter: ";
+            cin >> type;
+            cout << "Monthly pass? (1=yes 0=no): ";
+            cin >> pass;
+
+            Vehicle* v = NULL;
+            if (type == 1)      v = new TwoWheeler(form.getPlate(), pass == 1);
+            else if (type == 2) v = new Car(form.getPlate(), pass == 1);
+            else if (type == 3) {
+                int units;
+                cout << "Charging units to use (1=yes 0=no): ";
+                cin >> units;
+                v = new EVCar(form.getPlate(), pass == 1, units);
+            }
+            if (v == NULL) cout << "Wrong type.\n";
+            else lot.parkVehicle(v, form.getEntryMin());
+        }
+        else if (choice == 2) {
+            int no;
+            cout << "Ticket number: ";
+            cin >> no;
+            cout << "Exit time:\n";
+            lot.exitVehicle(no, readTime());
+        }
+        else if (choice == 3) lot.showStatus();
+        else if (choice == 4) lot.showQueue();
+        else if (choice == 5) {
+            int no;
+            cout << "Ticket number: ";
+            cin >> no;
+            lot.reprint(no);
+        }
+        else if (choice == 6) lot.reports();
+    }
+    return 0;
+}
