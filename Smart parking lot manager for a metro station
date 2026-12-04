@@ -382,7 +382,7 @@ int main() {
             else if (type == 2) v = new Car(form.getPlate(), pass == 1);
             else if (type == 3) {
                 int units;
-                cout << "Charging units to use (1=yes 0=no): ";
+                cout << "Charging units to use: ";
                 cin >> units;
                 v = new EVCar(form.getPlate(), pass == 1, units);
             }
